@@ -38,6 +38,10 @@ spec:
       containers:
         - name: mongo
           image: mongo:7
+          args: ["--wiredTigerCacheSizeGB", "0.25"]
+          resources:
+            requests:
+              memory: 320Mi
           ports:
             - containerPort: 27017
           env:
@@ -100,6 +104,9 @@ spec:
       containers:
         - name: postgres
           image: postgres:16-alpine
+          resources:
+            requests:
+              memory: 112Mi
           ports:
             - containerPort: 5432
           env:

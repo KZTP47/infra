@@ -12,12 +12,12 @@ spec:
   ingressClassName: nginx
   tls:
     - hosts:
-        - app.158.179.204.250.nip.io
-        - resources.158.179.204.250.nip.io
-        - bookings.158.179.204.250.nip.io
+        - app.13.63.205.10.nip.io
+        - resources.13.63.205.10.nip.io
+        - bookings.13.63.205.10.nip.io
       secretName: bokningsportalen-tls
   rules:
-    - host: app.158.179.204.250.nip.io
+    - host: app.13.63.205.10.nip.io
       http:
         paths:
           - path: /
@@ -27,7 +27,7 @@ spec:
                 name: frontend
                 port:
                   number: 80
-    - host: resources.158.179.204.250.nip.io
+    - host: resources.13.63.205.10.nip.io
       http:
         paths:
           - path: /
@@ -37,7 +37,7 @@ spec:
                 name: resource-service
                 port:
                   number: 80
-    - host: bookings.158.179.204.250.nip.io
+    - host: bookings.13.63.205.10.nip.io
       http:
         paths:
           - path: /

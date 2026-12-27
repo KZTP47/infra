@@ -44,9 +44,9 @@ flowchart TB
     B2["Backblaze B2 S3 (bokningsportalen-backup-kztp47)"]
 
     Browser -- "Loggar in och får JWT" --> Auth0
-    Browser -- "app.158.179.204.250.nip.io" --> Ingress
-    Browser -- "resources.158.179.204.250.nip.io + Bearer JWT" --> Ingress
-    Browser -- "bookings.158.179.204.250.nip.io + Bearer JWT" --> Ingress
+    Browser -- "app.13.63.205.10.nip.io" --> Ingress
+    Browser -- "resources.13.63.205.10.nip.io + Bearer JWT" --> Ingress
+    Browser -- "bookings.13.63.205.10.nip.io + Bearer JWT" --> Ingress
 
     Ingress --> FE
     Ingress --> RS
@@ -212,23 +212,40 @@ kubectl -n bokningsportalen create job --from=cronjob/postgres-backup-s3 manual-
 
 ---
 
-## 7. Driftsatt miljö och verifiering (Stockholm)
+## 7. Driftsatt miljö och verifiering i Stockholm
 
-Bokningsportalen körs på en AMD-baserad `VM.Standard.E5.Flex` i Oracle Cloud Stockholm (AD-1) med 2 OCPU och 8 GB RAM. På Ubuntu 24.04 körs `K3s` (`v1.37.4+k3s1`) med en nod och krypterade Secrets. Den underhållna öppna versionen av F5 NGINX Ingress Controller (ingressklass `nginx`) tar emot trafik på port 80 och 443 via K3s ServiceLB. HTTP omdirigeras med 301 till HTTPS. `cert-manager` (`v1.22.0`) sköter Let's Encrypt-certifikatet via `ClusterIssuer` `letsencrypt-prod` och HTTP-01.
+Vi använder en EC2-instans av typen `t3.small` i AWS Stockholm (`eu-north-1`). Noden kör Ubuntu Server 24.04 LTS på x86 med 2 vCPU, 2 GiB RAM, 2 GiB swap och en krypterad gp3-volym på 20 GiB. Kubelet använder `LimitedSwap`. Vi har angett minnesbehov per container och satt MongoDB:s WiredTiger-cache till 0,25 GiB.
+
+K3s `v1.37.4+k3s1` körs med `--disable=traefik --secrets-encryption`. F5 NGINX Ingress Controller använder klassen `nginx` och tar emot trafik på port 80 och 443 via ServiceLB. `cert-manager` version `v1.22.0` hämtar ett gemensamt certifikat från Let's Encrypt genom `ClusterIssuer` `letsencrypt-prod` och HTTP-01.
 
 | Tjänst | Extern adress | Internt mål |
 |---|---|---|
-| React | https://app.158.179.204.250.nip.io | `frontend` på port `8080` |
-| Go | https://resources.158.179.204.250.nip.io/health | `resource-service` på port `8081` |
-| FastAPI | https://bookings.158.179.204.250.nip.io/health | `booking-service` på port `8082` |
+| React | https://app.13.63.205.10.nip.io | `frontend` på port `8080` |
+| Go | https://resources.13.63.205.10.nip.io/health | `resource-service` på port `8081` |
+| FastAPI | https://bookings.13.63.205.10.nip.io/health | `booking-service` på port `8082` |
 
-Alla tre värdnamn pekar via `nip.io` på `158.179.204.250`. Frontendens HTTPS-adress är tillåten i Auth0 för inloggning, utloggning och webborigin (parallellt med `http://localhost:5173`). Båda API:erna tillåter frontendens ursprung via CORS. Skyddade anrop utan token ger HTTP `401`.
+Alla tre värdnamn pekar via `nip.io` på samma Elastic IP, `13.63.205.10`. Om adressen byts behöver vi uppdatera Ingress, båda API-tjänsternas `CORS_ORIGIN`, frontendens byggargument i GitHub Actions och adresserna i Auth0. Frontend behöver då byggas om.
 
 ### Verifiering 2026-12-27
 
-- **Kluster och lagring:** Samtliga fem poddar var `Running` och `1/1 Ready`. `mongo-pvc` och `postgres-pvc` (1 GiB vardera) var `Bound`.
-- **Auth0, bokning och omrullning:** Inloggning fungerade som `admin@bokningsportalen.test` (roll `admin`). En bokning (id `1`) skapades för `Mötesrum Norr` (resurs `1`). Både bokningen och de två startresurserna (`Mötesrum Norr` och `3D-skrivare 1`) fanns kvar efter `kubectl -n bokningsportalen rollout restart deployment` på både `resource-service` och `booking-service`.
-- **Grön CI i alla fyra repos:** GitHub Actions passerade för `resource-service` (`458a239`), `booking-service` (`36feece`), `frontend` (`993e185`) och `infra` (`373fbf1`).
-- **S3-backup och provåterställning:** `CronJob` `postgres-backup-s3` är schemalagt kl. `03:00` (`Europe/Stockholm`). Två manuella körningar (`manual-backup-1` och `manual-backup-2`) laddades upp till den privata Backblaze B2-bucketen `bokningsportalen-backup-kztp47`. Filerna klarade gzip-kontroll, och jobbet `restore-check-2` återställde den andra dumpen i en separat tillfällig PostgreSQL 16-instans där SQL-kontroll bekräftade aktiv bokning `1` (`Restore test OK`).
+Vi jämförde alla fem befintliga bokningar och PostgreSQL:s ID-sekvens med källan. Båda MongoDB-dokumenten matchade också. `mongo-pvc` och `postgres-pvc` var `Bound` med 1 GiB vardera.
 
-*Notering:* `postgres-backup-s3` säkerhetskopierar PostgreSQL (MongoDB ingår inte). Miljön är avsedd för kursdemonstration och körs på Oracle Free Trial utan Paid-uppgradering. De lokala volymerna skyddar mot omstart av poddar men är beroende av den enda noden.
+Alla tre värdnamn gav HTTP 301 till HTTPS. Det gemensamma certifikatet är giltigt till 27 mars 2027 och cert-manager planerar förnyelse den 25 februari 2027.
+
+Alla fem poddar var `1/1 Ready`. Frontend och båda hälsokontrollerna svarade med HTTP 200. Utan token svarade `/resources` och `/bookings` med 401. Vid CORS-kontrollen tillät båda API:erna `https://app.13.63.205.10.nip.io`. Auth0 har både den adressen och `http://localhost:5173` för inloggning, utloggning och tillåtna webborigin.
+
+Vi loggade in med administratörsrollen och bokade 3D-skrivare 1. Efter följande omstart fick båda tjänsterna nya poddar.
+
+```bash
+kubectl -n bokningsportalen rollout restart deployment resource-service booking-service
+kubectl -n bokningsportalen rollout status deployment/resource-service
+kubectl -n bokningsportalen rollout status deployment/booking-service
+```
+
+Bokning 8 fanns kvar efter en ny inloggning. PostgreSQL bekräftade sex bokningar totalt och status `active` för bokning 8 på resurs 2.
+
+Kubernetes kör `postgres-backup-s3` klockan 03.00 i `Europe/Stockholm`. En manuell körning från samma CronJob skickade `bookings-20261227-163912.sql.gz` till privat lagring i Backblaze B2 via S3. Vi hämtade filen, verifierade gzip och återställde den i en separat PostgreSQL 16-instans utan extern databasport. Testet `restore-check-aws` bekräftade sex bokningar, inklusive aktiv bokning 8.
+
+### Begränsningar
+
+Kursmiljön körs på AWS Free Plan och stängs när krediterna eller planens giltighetstid tar slut. De lokala volymerna bevarar data när poddar startar om. Båda volymerna ligger på samma nod, så ett nodhaveri kan påverka hela tjänsten. Den schemalagda säkerhetskopian omfattar bara PostgreSQL. MongoDB behöver säkerhetskopieras separat före avveckling.

@@ -14,9 +14,11 @@ Det här repot samlar allt som behövs för att köra, driftsätta och säkerhet
 
 ## Driftsatt demo (HTTPS)
 
-- Frontend (React): https://app.158.179.204.250.nip.io
-- Resource Service (Go, hälsokontroll): https://resources.158.179.204.250.nip.io/health
-- Booking Service (FastAPI, hälsokontroll): https://bookings.158.179.204.250.nip.io/health
+Tjänsterna körs i ett K3s-kluster på AWS EC2 i Stockholm (eu-north-1). En t3.small med 2 vCPU och 2 GiB RAM har en krypterad gp3-volym på 20 GiB och 2 GiB swap. Alla tre adresser går till samma Elastic IP via F5 NGINX Ingress Controller. [Drift och verifiering](docs/ARKITEKTUR.md#7-driftsatt-miljö-och-verifiering-i-stockholm) beskriver tester och begränsningar i kursmiljön.
+
+- Frontend (React): https://app.13.63.205.10.nip.io
+- Resource Service (Go, hälsokontroll): https://resources.13.63.205.10.nip.io/health
+- Booking Service (FastAPI, hälsokontroll): https://bookings.13.63.205.10.nip.io/health
 
 ## Övriga repositories
 
