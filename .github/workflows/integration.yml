@@ -1,0 +1,62 @@
+name: Integrationstest (Docker Compose)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  e2e-docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hämta infra-filer
+        uses: actions/checkout@v4
+
+      - name: Skapa tillfällig test-env (bara för CI)
+        run: |
+          cat << 'EOF' > .env
+          MONGO_USER=ciuser
+          MONGO_PASSWORD=cipass123
+          POSTGRES_USER=ciuser
+          POSTGRES_PASSWORD=cipass123
+          EOF
+
+      - name: Starta alla 5 containrar med Docker Compose
+        run: docker compose up -d
+
+      - name: Vänta på att Go, Python och React svarar på /health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8081/health && curl -sf http://localhost:8082/health && curl -sf http://localhost:5173/ > /dev/null; then
+              echo "Alla 3 appar svarar!"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Timeout: alla appar svarade inte i tid"
+          exit 1
+
+      - name: Testa att obehöriga och låtsas-tokens nekas (401)
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/resources)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8082/bookings)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer dev-admin' http://localhost:8081/resources)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer dev-admin' http://localhost:8082/bookings)" = "401"
+          echo "Alla 401-kontroller gick igenom!"
+
+      - name: Kolla att PostgreSQL och MongoDB fick rätt tabeller/startdata
+        run: |
+          docker compose exec -T postgres psql -U ciuser -d bookings -c "\dt" | grep bookings
+          COUNT=$(docker compose exec -T mongo mongosh -u ciuser -p cipass123 --authenticationDatabase admin --quiet --eval "db.getSiblingDB('bokningsportalen').resources.countDocuments()")
+          echo "Antal resurser i MongoDB: $COUNT"
+          test "$COUNT" -ge 2
+
+      - name: Visa loggar vid fel
+        if: failure()
+        run: docker compose logs
+
+      - name: Städa upp containrar
+        if: always()
+        run: docker compose down -v
