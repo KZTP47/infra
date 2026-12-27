@@ -1,0 +1,39 @@
+# Vi har schemalagd databasbackup så att den sker varje natt kl 03:00) av PostgreSQL till Backblaze B2 (dvs att vi har en S3-kompatibel lagring).
+
+
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup-s3
+  namespace: bokningsportalen
+spec:
+  schedule: "0 3 * * *"
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: pg-backup
+              image: postgres:16-alpine
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secrets
+                      key: DATABASE_URL
+              envFrom:
+                - secretRef:
+                    name: backup-secrets
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -e
+                  apk add --no-cache aws-cli
+                  TS=$(date +%Y%m%d-%H%M%S)
+                  pg_dump "$DATABASE_URL" | gzip > "/tmp/bookings-$TS.sql.gz"
+                  aws s3 cp "/tmp/bookings-$TS.sql.gz" "s3://$S3_BUCKET/postgres/bookings-$TS.sql.gz" --endpoint-url "$S3_ENDPOINT"
+                  echo "Backup uppladdad till Backblaze B2: bookings-$TS.sql.gz"

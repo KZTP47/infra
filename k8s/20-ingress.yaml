@@ -1,0 +1,40 @@
+# notera; Ingress styr trafiken från våra DNS-subdomäner till rätt tjänst inne i Kubernetes-klustret.
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bokningsportalen-ingress
+  namespace: bokningsportalen
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: app.DIN-DOMAN.se
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+    - host: resources.DIN-DOMAN.se
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: resource-service
+                port:
+                  number: 80
+    - host: bookings.DIN-DOMAN.se
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: booking-service
+                port:
+                  number: 80

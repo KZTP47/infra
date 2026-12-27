@@ -1,0 +1,58 @@
+# Startar hela Bokningsportalen (2 databaser + Go + Python + React) med ett enda kommando: docker compose up
+services:
+  mongo:
+    image: mongo:7
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: bookings
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  resource-service:
+    image: ghcr.io/kztp47/resource-service:latest
+    environment:
+      AUTH0_DOMAIN: dev-d0wex667ljj5t46t.eu.auth0.com
+      AUTH0_AUDIENCE: https://api.bokningsportalen.local
+      CORS_ORIGIN: http://localhost:5173
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
+    ports:
+      - "8081:8081"
+    depends_on:
+      - mongo
+
+  booking-service:
+    image: ghcr.io/kztp47/booking-service:latest
+    environment:
+      AUTH0_DOMAIN: dev-d0wex667ljj5t46t.eu.auth0.com
+      AUTH0_AUDIENCE: https://api.bokningsportalen.local
+      CORS_ORIGIN: http://localhost:5173
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/bookings
+    ports:
+      - "8082:8082"
+    depends_on:
+      - postgres
+
+  frontend:
+    image: ghcr.io/kztp47/frontend:latest
+    ports:
+      - "5173:8080"
+    depends_on:
+      - resource-service
+      - booking-service
+
+volumes:
+  mongo_data:
+  postgres_data:
