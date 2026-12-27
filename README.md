@@ -12,6 +12,12 @@ Det här repot samlar allt som behövs för att köra, driftsätta och säkerhet
 - `k8s/30-backup-cronjob.yaml` - nattlig databasbackup av PostgreSQL till Backblaze B2 (S3).
 - [docs/ARKITEKTUR.md](docs/ARKITEKTUR.md) - fullständig arkitekturdokumentation med diagram, säkerhetslösningar och driftguide.
 
+## Driftsatt demo (HTTPS)
+
+- Frontend (React): https://app.158.179.204.250.nip.io
+- Resource Service (Go, hälsokontroll): https://resources.158.179.204.250.nip.io/health
+- Booking Service (FastAPI, hälsokontroll): https://bookings.158.179.204.250.nip.io/health
+
 ## Övriga repositories
 
 - `resource-service`: https://github.com/KZTP47/resource-service

@@ -30,7 +30,7 @@ Systemet består av en fristående frontend, två oberoende mikrotjänster med v
 flowchart TB
     Browser["Webbläsare (Användare)"]
     Auth0["Auth0 EU-tenant (OIDC / RS256 JWT / JWKS)"]
-    Ingress["Kubernetes Ingress Controller (Nginx)"]
+    Ingress["F5 NGINX Ingress Controller + cert-manager (HTTPS)"]
 
     subgraph K8s["Kubernetes Namespace: bokningsportalen"]
         FE["frontend (React SPA / nginx-unprivileged :8080)"]
@@ -44,9 +44,9 @@ flowchart TB
     B2["Backblaze B2 S3 (bokningsportalen-backup-kztp47)"]
 
     Browser -- "Loggar in och får JWT" --> Auth0
-    Browser -- "app.DIN-DOMAN.se" --> Ingress
-    Browser -- "resources.DIN-DOMAN.se + Bearer JWT" --> Ingress
-    Browser -- "bookings.DIN-DOMAN.se + Bearer JWT" --> Ingress
+    Browser -- "app.158.179.204.250.nip.io" --> Ingress
+    Browser -- "resources.158.179.204.250.nip.io + Bearer JWT" --> Ingress
+    Browser -- "bookings.158.179.204.250.nip.io + Bearer JWT" --> Ingress
 
     Ingress --> FE
     Ingress --> RS
@@ -107,7 +107,7 @@ Bokningstjänsten lagrar endast `resource_id` som en textreferens till resurstj�
 - **CORS-begränsning:** Båda backend-tjänsterna begränsar tillåten frontend-adress via miljövariabeln `CORS_ORIGIN`.
 - **Härdade containrar (non-root):**
   - `resource-service`: multi-stage-bygge till `gcr.io/distroless/static-debian12:nonroot` (inget skal, kör ej som root).
-  - `booking-service`: `python:3.13-slim` med dedikerad användare `appuser`.
+  - `booking-service`: `python:3.13-slim` med dedikerad användare `appuser` (numeriskt UID `10001` så att Kubernetes kan verifiera `runAsNonRoot: true`).
   - `frontend`: multi-stage-bygge till `nginxinc/nginx-unprivileged:alpine`.
   - I Kubernetes sätts dessutom `runAsNonRoot: true` och `allowPrivilegeEscalation: false`.
 - **Inga hemligheter i Git:** Databaslösenord och Backblaze-nycklar hanteras som lokala `.env`-filer (ignorerade via `.gitignore`) och som Kubernetes `Secret`-objekt i klustret. Backup-bucketen i Backblaze B2 är satt till `Private` med kryptering aktiverad och en nyckel som enbart har åtkomst till just den bucketen.
@@ -118,6 +118,8 @@ Båda backend-tjänsterna har enhets- och negativa säkerhetstester som körs he
 - `booking-service` (`pytest`): 5 tester (hälsokontroll, `401` utan inloggning, IDOR-test där `medlem 2` nekas `403` på `medlem 1`:s bokning, `admin`-åtkomst, `400` vid ogiltigt tidsintervall).
 
 **Fångad sårbarhet i CI (`GO-2026-7051`):** När MongoDB-drivrutinen lades till stoppade `govulncheck` i GitHub Actions automatiskt bygget innan containern hann pushas. Skanningen upptäckte sårbarheten `GO-2026-7051` i underpaketet `golang.org/x/net@v0.58.0`. Efter uppgradering till `golang.org/x/net@latest` (v0.64.0+) och `go mod tidy` passerade både `govulncheck` och Trivy utan fel och den nya containern publicerades.
+
+**Fångad sårbarhet i Trivy (`brotli-libs` i `frontend`):** Containerskanningen med Trivy hittade även en kritisk sårbarhet i `brotli-libs` i `frontend`-containern. Detta åtgärdades genom paketuppdatering, varefter bygget, Trivy-skanningen och omrullningen i Kubernetes gick igenom utan fel.
 
 ---
 
@@ -189,8 +191,6 @@ kubectl -n bokningsportalen rollout restart deployment booking-service
 kubectl -n bokningsportalen rollout restart deployment frontend
 ```
 
-*(Byt ut `DIN-DOMAN.se` i `k8s/10-apps.yaml` och `k8s/20-ingress.yaml` mot din riktiga domän samt lägg till frontends URL i Auth0 under Allowed Callback/Logout/Web Origins.)*
-
 ### Schemalagd databasbackup till Backblaze B2 (S3)
 Backupen lagras i en privat, krypterad Backblaze B2-bucket i EU:
 - **Bucket:** `bokningsportalen-backup-kztp47`
@@ -209,3 +209,26 @@ kubectl -n bokningsportalen create secret generic backup-secrets \
 kubectl apply -f k8s/30-backup-cronjob.yaml
 kubectl -n bokningsportalen create job --from=cronjob/postgres-backup-s3 manual-backup-1
 ```
+
+---
+
+## 7. Driftsatt miljö och verifiering (Stockholm)
+
+Bokningsportalen körs på en AMD-baserad `VM.Standard.E5.Flex` i Oracle Cloud Stockholm (AD-1) med 2 OCPU och 8 GB RAM. På Ubuntu 24.04 körs `K3s` (`v1.37.4+k3s1`) med en nod och krypterade Secrets. Den underhållna öppna versionen av F5 NGINX Ingress Controller (ingressklass `nginx`) tar emot trafik på port 80 och 443 via K3s ServiceLB. HTTP omdirigeras med 301 till HTTPS. `cert-manager` (`v1.22.0`) sköter Let's Encrypt-certifikatet via `ClusterIssuer` `letsencrypt-prod` och HTTP-01.
+
+| Tjänst | Extern adress | Internt mål |
+|---|---|---|
+| React | https://app.158.179.204.250.nip.io | `frontend` på port `8080` |
+| Go | https://resources.158.179.204.250.nip.io/health | `resource-service` på port `8081` |
+| FastAPI | https://bookings.158.179.204.250.nip.io/health | `booking-service` på port `8082` |
+
+Alla tre värdnamn pekar via `nip.io` på `158.179.204.250`. Frontendens HTTPS-adress är tillåten i Auth0 för inloggning, utloggning och webborigin (parallellt med `http://localhost:5173`). Båda API:erna tillåter frontendens ursprung via CORS. Skyddade anrop utan token ger HTTP `401`.
+
+### Verifiering 2026-12-27
+
+- **Kluster och lagring:** Samtliga fem poddar var `Running` och `1/1 Ready`. `mongo-pvc` och `postgres-pvc` (1 GiB vardera) var `Bound`.
+- **Auth0, bokning och omrullning:** Inloggning fungerade som `admin@bokningsportalen.test` (roll `admin`). En bokning (id `1`) skapades för `Mötesrum Norr` (resurs `1`). Både bokningen och de två startresurserna (`Mötesrum Norr` och `3D-skrivare 1`) fanns kvar efter `kubectl -n bokningsportalen rollout restart deployment` på både `resource-service` och `booking-service`.
+- **Grön CI i alla fyra repos:** GitHub Actions passerade för `resource-service` (`458a239`), `booking-service` (`36feece`), `frontend` (`993e185`) och `infra` (`373fbf1`).
+- **S3-backup och provåterställning:** `CronJob` `postgres-backup-s3` är schemalagt kl. `03:00` (`Europe/Stockholm`). Två manuella körningar (`manual-backup-1` och `manual-backup-2`) laddades upp till den privata Backblaze B2-bucketen `bokningsportalen-backup-kztp47`. Filerna klarade gzip-kontroll, och jobbet `restore-check-2` återställde den andra dumpen i en separat tillfällig PostgreSQL 16-instans där SQL-kontroll bekräftade aktiv bokning `1` (`Restore test OK`).
+
+*Notering:* `postgres-backup-s3` säkerhetskopierar PostgreSQL (MongoDB ingår inte). Miljön är avsedd för kursdemonstration och körs på Oracle Free Trial utan Paid-uppgradering. De lokala volymerna skyddar mot omstart av poddar men är beroende av den enda noden.
