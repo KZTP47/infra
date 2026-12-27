@@ -1,6 +1,4 @@
-# Vi har schemalagd databasbackup så att den sker varje natt kl 03:00) av PostgreSQL till Backblaze B2 (dvs att vi har en S3-kompatibel lagring).
-
-
+# PostgreSQL till Backblaze B2 varje natt kl. 03.00 svensk tid.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -8,17 +6,26 @@ metadata:
   namespace: bokningsportalen
 spec:
   schedule: "0 3 * * *"
+  timeZone: Europe/Stockholm
+  concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
       template:
         spec:
-          restartPolicy: OnFailure
+          restartPolicy: Never
+          automountServiceAccountToken: false
           containers:
             - name: pg-backup
               image: postgres:16-alpine
               env:
+                - name: AWS_DEFAULT_REGION
+                  value: eu-central-003
+                - name: AWS_REQUEST_CHECKSUM_CALCULATION
+                  value: when_required
                 - name: DATABASE_URL
                   valueFrom:
                     secretKeyRef:
@@ -31,9 +38,12 @@ spec:
                 - /bin/sh
                 - -c
                 - |
-                  set -e
+                  set -eu
+                  set -o pipefail
+                  umask 077
                   apk add --no-cache aws-cli
-                  TS=$(date +%Y%m%d-%H%M%S)
-                  pg_dump "$DATABASE_URL" | gzip > "/tmp/bookings-$TS.sql.gz"
-                  aws s3 cp "/tmp/bookings-$TS.sql.gz" "s3://$S3_BUCKET/postgres/bookings-$TS.sql.gz" --endpoint-url "$S3_ENDPOINT"
-                  echo "Backup uppladdad till Backblaze B2: bookings-$TS.sql.gz"
+                  file="bookings-$(date -u +%Y%m%d-%H%M%S).sql.gz"
+                  pg_dump "$DATABASE_URL" | gzip > "/tmp/$file"
+                  gzip -t "/tmp/$file"
+                  aws s3 cp "/tmp/$file" "s3://$S3_BUCKET/postgres/$file" --only-show-errors --endpoint-url "$S3_ENDPOINT"
+                  echo "Backup uppladdad till Backblaze B2: $file"

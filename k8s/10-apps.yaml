@@ -32,7 +32,7 @@ spec:
             - name: AUTH0_AUDIENCE
               value: "https://api.bokningsportalen.local"
             - name: CORS_ORIGIN
-              value: "https://app.DIN-DOMAN.se"
+              value: "https://app.158.179.204.250.nip.io"
             - name: MONGO_URI
               valueFrom:
                 secretKeyRef:
@@ -91,7 +91,7 @@ spec:
             - name: AUTH0_AUDIENCE
               value: "https://api.bokningsportalen.local"
             - name: CORS_ORIGIN
-              value: "https://app.DIN-DOMAN.se"
+              value: "https://app.158.179.204.250.nip.io"
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -141,6 +141,10 @@ spec:
           imagePullPolicy: Always
           ports:
             - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
           securityContext:
             runAsNonRoot: true
             allowPrivilegeEscalation: false

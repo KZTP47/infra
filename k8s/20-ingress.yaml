@@ -5,10 +5,19 @@ kind: Ingress
 metadata:
   name: bokningsportalen-ingress
   namespace: bokningsportalen
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    acme.cert-manager.io/http01-edit-in-place: "true"
 spec:
   ingressClassName: nginx
+  tls:
+    - hosts:
+        - app.158.179.204.250.nip.io
+        - resources.158.179.204.250.nip.io
+        - bookings.158.179.204.250.nip.io
+      secretName: bokningsportalen-tls
   rules:
-    - host: app.DIN-DOMAN.se
+    - host: app.158.179.204.250.nip.io
       http:
         paths:
           - path: /
@@ -18,7 +27,7 @@ spec:
                 name: frontend
                 port:
                   number: 80
-    - host: resources.DIN-DOMAN.se
+    - host: resources.158.179.204.250.nip.io
       http:
         paths:
           - path: /
@@ -28,7 +37,7 @@ spec:
                 name: resource-service
                 port:
                   number: 80
-    - host: bookings.DIN-DOMAN.se
+    - host: bookings.158.179.204.250.nip.io
       http:
         paths:
           - path: /
